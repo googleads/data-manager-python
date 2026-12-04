@@ -27,7 +27,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 _logger = logging.getLogger(__name__)
 
 # The maximum number of events allowed per request.
-_MAX_EVENTS_PER_REQUEST = 10_000
+_MAX_EVENTS_PER_REQUEST = 2_000
 
 
 def main(
