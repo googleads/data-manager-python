@@ -13,6 +13,7 @@
 # limitations under the License.
 """Tests for the self.formatter utility."""
 
+import time
 from unittest import TestCase
 from google.ads.datamanager_util import Formatter, Encoding
 
@@ -314,6 +315,88 @@ class FormatterTest(TestCase):
                 "  FamilyName ", Encoding.BASE64
             ),
         )
+
+    def test_format_given_name_valid_inputs(self):
+        self.assertEqual("alex", self.formatter.format_given_name(" Alex   "))
+        self.assertEqual(
+            "alex", self.formatter.format_given_name(" Mr. Alex   ")
+        )
+        self.assertEqual(
+            "alex", self.formatter.format_given_name(" Mrs. Alex   ")
+        )
+        self.assertEqual(
+            "alex", self.formatter.format_given_name(" Dr. Alex   ")
+        )
+        self.assertEqual("alex", self.formatter.format_given_name(" Alex Dr."))
+        self.assertEqual(
+            "mralex", self.formatter.format_given_name(" Mralex   ")
+        )
+
+    def test_format_given_name_invalid_inputs(self):
+        for invalid in (None, "", " ", " Mr. "):
+            with self.assertRaises(ValueError):
+                self.formatter.format_given_name(invalid)
+
+    def test_format_family_name_valid_inputs(self):
+        cases = [
+            (" Quinn   ", "quinn"),
+            ("Quinn-Alex", "quinn-alex"),
+            (" Quinn, Jr.   ", "quinn"),
+            (" Quinn,Jr.   ", "quinn"),
+            (" Quinn Sr.  ", "quinn"),
+            ("quinn, jr. dds", "quinn"),
+            ("quinn, jr., dds", "quinn"),
+            ("Boardds", "boardds"),
+            ("lacparm", "lacparm"),
+            ("Quinn III", "quinn"),
+            ("Quinn IV", "quinn"),
+            ("Quinn V", "quinn"),
+            ("Quinnvi", "quinnvi"),
+            ("Quinn jr. , sr.", "quinn"),
+            ("Quinn jr.  , sr.", "quinn"),
+            ("Quinn , jr.", "quinn"),
+            (
+                "Quinn, Jr., Sr., 2nd, 3rd, II, III, IV, V, VI, CPA, DC, DDS, VM, JD, MD, PhD",
+                "quinn",
+            ),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(expected, self.formatter.format_family_name(raw))
+
+    def test_format_family_name_large_stacked_suffixes_completes_in_linear_time(
+        self,
+    ):
+        stacked_suffixes = "x" + " ii" * 10000
+        start = time.monotonic()
+        formatted = self.formatter.format_family_name(stacked_suffixes)
+        elapsed_s = time.monotonic() - start
+
+        self.assertEqual("x", formatted)
+        self.assertLess(elapsed_s, 2.0)
+
+    def test_format_family_name_stacked_suffixes_with_non_matching_tail(self):
+        adversarial = "x" + " jr.  " * 500 + "zzz"
+        start = time.monotonic()
+        formatted = self.formatter.format_family_name(adversarial)
+        elapsed_s = time.monotonic() - start
+
+        self.assertEqual(adversarial, formatted)
+        self.assertLess(elapsed_s, 2.0)
+
+    def test_format_family_name_invalid_inputs(self):
+        for invalid in (None, "", " ", ", Jr. ", ",Jr.,DDS "):
+            with self.assertRaises(ValueError):
+                self.formatter.format_family_name(invalid)
+
+    def test_format_region_code_valid_inputs(self):
+        self.assertEqual("US", self.formatter.format_region_code("us"))
+        self.assertEqual("US", self.formatter.format_region_code("us  "))
+        self.assertEqual("US", self.formatter.format_region_code("  us  "))
+
+    def test_format_region_code_invalid_inputs(self):
+        for invalid in (None, "", "  ", "u", " usa ", " u s ", " u2 "):
+            with self.assertRaises(ValueError):
+                self.formatter.format_region_code(invalid)
 
     def test_process_region_code_valid_inputs(self):
         self.assertEqual("US", self.formatter.process_region_code(" us"))

@@ -21,6 +21,28 @@ from typing import Optional
 
 from google.ads.datamanager_util.encrypt import Encrypter
 
+_GIVEN_NAME_PREFIX_PATTERN = re.compile(r"(?:mr|mrs|ms|dr)\.(?:\s|$)")
+_ALL_UPPERCASE_CHARS_PATTERN = re.compile(r"^[A-Z]+$")
+# Ordered by descending length so longer matches take precedence.
+_FAMILY_NAME_SUFFIXES = (
+    "iii",
+    "jr.",
+    "sr.",
+    "2nd",
+    "3rd",
+    "cpa",
+    "dds",
+    "phd",
+    "ii",
+    "iv",
+    "vi",
+    "dc",
+    "vm",
+    "jd",
+    "md",
+    "v",
+)
+
 
 class Encoding(Enum):
     HEX = 1
@@ -135,7 +157,10 @@ class Formatter:
         given_name = given_name.strip().lower()
         if not given_name:
             raise ValueError("Given name is blank or empty")
-        return given_name
+        without_prefix = _GIVEN_NAME_PREFIX_PATTERN.sub("", given_name).strip()
+        if not without_prefix:
+            raise ValueError("Given name consists solely of a prefix")
+        return without_prefix
 
     def format_family_name(self, family_name: str) -> str:
         """Returns the normalized and formatted family name as a string.
@@ -150,7 +175,50 @@ class Formatter:
         family_name = family_name.strip().lower()
         if not family_name:
             raise ValueError("Family name is blank or empty")
+        family_name = self._strip_trailing_family_name_suffixes(family_name)
+        if not family_name:
+            raise ValueError("Family name consists solely of a suffix")
         return family_name
+
+    def _strip_trailing_family_name_suffixes(self, family_name: str) -> str:
+        """Strips trailing family name suffixes in one linear backward pass.
+
+        Avoids quadratic regex scans and backtracking on stacked suffixes.
+
+        Args:
+          family_name: the trimmed, lowercased family name.
+        Returns:
+          The family name without trailing suffixes or trailing whitespace.
+        """
+        end = len(family_name)
+        while end > 0:
+            suffix_end = end
+            while suffix_end > 0 and family_name[suffix_end - 1].isspace():
+                suffix_end -= 1
+            matched_suffix = next(
+                (
+                    suffix
+                    for suffix in _FAMILY_NAME_SUFFIXES
+                    if family_name.endswith(suffix, 0, suffix_end)
+                ),
+                None,
+            )
+            if matched_suffix is None:
+                break
+
+            suffix_start = suffix_end - len(matched_suffix)
+            sep_start = suffix_start
+            while sep_start > 0 and family_name[sep_start - 1].isspace():
+                sep_start -= 1
+
+            if sep_start > 0 and family_name[sep_start - 1] == ",":
+                end = sep_start - 1
+            elif sep_start < suffix_start:
+                end = sep_start
+            else:
+                break
+
+        return family_name[:end].rstrip()
 
     def format_postal_code(self, postal_code: str) -> str:
         """Returns the normalized and formatted postal code as a string.
@@ -182,6 +250,8 @@ class Formatter:
             raise ValueError("Region code is blank or empty")
         if len(region_code) != 2:
             raise ValueError("Region code must be two characters")
+        if not _ALL_UPPERCASE_CHARS_PATTERN.match(region_code):
+            raise ValueError("Region code contains characters other than A-Z")
         return region_code
 
     def _format_location_string(self, value: str, label: str) -> str:
